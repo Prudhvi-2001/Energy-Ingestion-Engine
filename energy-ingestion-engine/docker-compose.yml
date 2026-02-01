@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  # Configured for high-throughput write operations
+  postgres:
+    image: postgres:16-alpine
+    container_name: energy_fleet_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: energy_fleet
+    ports:
+      - "5433:5432"  # Using 5433 since 5432 is already in use
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Note: TypeORM handles schema creation in development mode
+      # Use init-db.sql for production with synchronize: false
+    # Performance tuning for high-throughput ingestion
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=768MB
+      -c maintenance_work_mem=128MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
+      -c default_statistics_target=100
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+      -c work_mem=16MB
+      -c min_wal_size=1GB
+      -c max_wal_size=4GB
+      -c max_worker_processes=4
+      -c max_parallel_workers_per_gather=2
+      -c max_parallel_workers=4
+      -c max_parallel_maintenance_workers=2
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d energy_fleet"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - energy_network
+
+  # Energy Ingestion Engine API
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: energy_ingestion_api
+    environment:
+      NODE_ENV: development  # Enables TypeORM synchronize to create tables
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: energy_fleet
+    ports:
+      - "3001:3000"  # Using 3001 since 3000 is already in use
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - energy_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  energy_network:
+    driver: bridge
